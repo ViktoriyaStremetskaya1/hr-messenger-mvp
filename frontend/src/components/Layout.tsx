@@ -52,7 +52,7 @@ export default function Layout() {
     { to: '/scenarios', label: 'Сценарии', icon: <IconRoute size={18} /> },
     { to: '/campaigns', label: 'Рассылки', icon: <IconSend size={18} /> },
     { to: '/slots', label: 'Собеседования', icon: <IconCalendar size={18} /> },
-    { to: '/analytics', label: 'Аналитика', icon: <IconChartFunnel size={18} />, soon: 'Этап 7' },
+    { to: '/analytics', label: 'Аналитика', icon: <IconChartFunnel size={18} /> },
     { to: '/users', label: 'Пользователи', icon: <IconUsers size={18} />, show: can('admin') },
     { to: '/audit', label: 'Журнал действий', icon: <IconHistory size={18} />, show: can('admin', 'lead') },
     { to: '/settings', label: 'Настройки', icon: <IconSettings size={18} /> },
