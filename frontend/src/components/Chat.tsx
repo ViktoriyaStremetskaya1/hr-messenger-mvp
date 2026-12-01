@@ -37,7 +37,7 @@ function Bubble({ m, author }: { m: Message; author: string }) {
 }
 
 const OUTCOME: Record<string, string> = {
-  completed: 'завершён', handoff: 'передан рекрутеру', no_reply: 'кандидат не ответил', stopped: 'остановлен',
+  completed: 'завершён', booked: 'записан на собеседование', handoff: 'передан рекрутеру', no_reply: 'кандидат не ответил', stopped: 'остановлен',
   unsubscribed: 'кандидат отписался', error: 'ошибка',
 };
 

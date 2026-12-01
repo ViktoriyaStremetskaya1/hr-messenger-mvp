@@ -115,6 +115,7 @@ async def test_full_booking_via_bot(admin, env, db):
     assert app.status == "booked"
     st = (await admin.get(f"/api/candidates/{env['cand']['id']}/conversation")).json()
     assert st["scenario"]["outcome"] == "booked" and st["conversation"]["mode"] == "bot"
+    assert (await admin.get("/api/inbox")).json()["items"][0]["needs_reply"] is False  # записался сам — отвечать не нужно
     # занятый слот больше не предлагается
     assert len(await interviews.available_slots(db, env["vac"]["id"])) == 3
 
@@ -236,3 +237,15 @@ async def test_attendance_marks_and_funnel(admin, env, db):
     # нельзя удалить слот с записью
     assert (await admin.delete(f"/api/slots/{slots[0]['id']}")).status_code == 409
     assert (await admin.delete(f"/api/slots/{slots[3]['id']}")).status_code == 204
+
+
+async def test_bulk_slots_skip_existing(admin, env):
+    first = await make_slots(admin, env)  # 10:00–12:00
+    again = await admin.post("/api/slots/bulk", json={"recruiter_id": env["rec"].id, "date": first[0]["starts_at"][:10],
+                                                       "start": "11:00", "end": "13:00", "duration_min": 30})
+    assert again.status_code == 201
+    from app.services.interviews import fmt_time
+    assert [fmt_time(datetime.fromisoformat(s["starts_at"])) for s in again.json()] == ["12:00", "12:30"]  # 11:00–12:00 уже есть
+    dup = await admin.post("/api/slots/bulk", json={"recruiter_id": env["rec"].id, "date": first[0]["starts_at"][:10],
+                                                     "start": "10:00", "end": "12:00", "duration_min": 30})
+    assert dup.status_code == 422

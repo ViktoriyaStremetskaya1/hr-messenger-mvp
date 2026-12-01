@@ -151,17 +151,22 @@ async def bulk_create(data: SlotBulkIn, request: Request, db: AsyncSession = Dep
     if end <= datetime.now(UTC):
         raise HTTPException(422, "Нельзя создать слоты в прошлом")
     step = timedelta(minutes=data.duration_min)
+    # у рекрутера не бывает двух слотов на одно время (защита от повторного нажатия «Создать»)
+    busy = (await db.execute(select(InterviewSlot.starts_at, InterviewSlot.ends_at).where(
+        InterviewSlot.recruiter_id == data.recruiter_id, InterviewSlot.is_active.is_(True),
+        InterviewSlot.starts_at < end, InterviewSlot.ends_at > start))).all()
     created: list[InterviewSlot] = []
     t = start
     while t + step <= end and len(created) < 100:
-        if t > datetime.now(UTC):
+        overlaps = any(b_start < t + step and b_end > t for b_start, b_end in busy)
+        if t > datetime.now(UTC) and not overlaps:
             s = InterviewSlot(recruiter_id=data.recruiter_id, vacancy_id=data.vacancy_id, starts_at=t.astimezone(UTC),
                               ends_at=(t + step).astimezone(UTC), capacity=data.capacity, office_address=data.office_address or None)
             db.add(s)
             created.append(s)
         t += step
     if not created:
-        raise HTTPException(422, "Ни одного слота не помещается в указанный интервал")
+        raise HTTPException(422, "Новых слотов нет: интервал в прошлом или уже занят слотами этого рекрутера")
     await db.flush()
     await log_action(db, user_id=user.id, action="slot.create", entity="user", entity_id=data.recruiter_id,
                      diff={"count": len(created), "date": data.date.isoformat(), "from": data.start, "to": data.end}, ip=client_ip(request))

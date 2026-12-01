@@ -306,12 +306,16 @@ async def handle_inbound(db: AsyncSession, m: InboundMessage) -> list[int]:
         return [reply.id]
     if candidate.unsubscribed_at:
         return to_send
+    bot_replied: list[int] = []
     if conv.mode == "bot":
-        to_send += await on_inbound_hook(db, conv, msg, m)
+        bot_replied = await on_inbound_hook(db, conv, msg, m)
+        to_send += bot_replied
     from app.services.scenario_engine import is_active
 
-    # нужен ответ человека: диалог у рекрутера или бот этот диалог сейчас не ведёт
-    if conv.mode == "human" or not is_active(conv):
+    # нужен ответ человека: диалог у рекрутера, или бот этот диалог не ведёт и сам не ответил
+    # (успешное завершение сценария — например, запись на собеседование — ответа не требует;
+    #  передачу рекрутеру сценарий отмечает сам)
+    if conv.mode == "human" or (not is_active(conv) and not bot_replied):
         conv.needs_reply = True
     # ИИ отвечает на вопрос о вакансии, когда сценарий не идёт и диалог не у рекрутера
     if conv.mode == "bot" and not is_active(conv) and m.type == "text" and (m.text or "").strip():
