@@ -131,6 +131,7 @@ async def queue_message(
     campaign_id: int | None = None,
     template: MessageTemplate | None = None,
     allow_unsubscribed: bool = False,
+    meta: dict[str, Any] | None = None,
 ) -> Message:
     """Создаёт исходящее сообщение в статусе queued. Отправку запускает send_queued() после коммита."""
     candidate = await db.get(Candidate, conv.candidate_id)
@@ -147,7 +148,7 @@ async def queue_message(
         extra = {}
     msg = Message(
         conversation_id=conv.id, direction="out", type=out.kind, body=body,
-        payload={"out": outbound_to_dict(out), **extra}, status="queued",
+        payload={"out": outbound_to_dict(out), **extra, **(meta or {})}, status="queued",
         sent_by_user_id=user_id, campaign_id=campaign_id, template_id=template.id if template else None,
     )
     db.add(msg)
@@ -312,6 +313,11 @@ async def handle_inbound(db: AsyncSession, m: InboundMessage) -> list[int]:
     # нужен ответ человека: диалог у рекрутера или бот этот диалог сейчас не ведёт
     if conv.mode == "human" or not is_active(conv):
         conv.needs_reply = True
+    # ИИ отвечает на вопрос о вакансии, когда сценарий не идёт и диалог не у рекрутера
+    if conv.mode == "bot" and not is_active(conv) and m.type == "text" and (m.text or "").strip():
+        from app.services import scenario_engine
+
+        to_send += await scenario_engine.ai_answer_free_question(db, conv, candidate, m.text or "")
     return to_send
 
 

@@ -35,6 +35,15 @@ async def patch_settings(
     return result
 
 
+@router.get("/ai/status")
+async def ai_status(db: AsyncSession = Depends(get_session), _: User = Depends(get_current_user)) -> dict[str, Any]:
+    from app.core.config import get_settings
+
+    s = get_settings()
+    flags = await settings_store.get_value(db, "feature_flags")
+    return {"configured": bool(s.anthropic_api_key), "enabled": bool(flags.get("ai")), "model": s.ai_model, "effort": s.ai_effort}
+
+
 class AuditOut(ORM):
     id: int
     user_id: int | None

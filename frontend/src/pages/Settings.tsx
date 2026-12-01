@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Chip, Group, NumberInput, Paper, Select, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Chip, Code, Group, NumberInput, Paper, Select, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -23,6 +23,7 @@ export default function SettingsPage() {
   const editable = can('admin', 'lead');
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['settings'], queryFn: () => api<Settings>('/settings') });
+  const aiStatus = useQuery({ queryKey: ['ai-status'], queryFn: () => api<{ configured: boolean; enabled: boolean; model: string }>('/ai/status') });
   const [s, setS] = useState<Settings | null>(null);
   useEffect(() => { if (q.data) setS(q.data); }, [q.data]);
   const save = useMutation({
@@ -60,8 +61,16 @@ export default function SettingsPage() {
             <TextInput label="Стоп-слова (через запятую)" description="Кандидат, написавший любое из них, сразу исключается из рассылок"
               value={s.stop_words.join(', ')} disabled={!editable}
               onChange={(e) => setS({ ...s, stop_words: e.currentTarget.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
-            <Switch label="ИИ-ассистент (этап 8)" checked={s.feature_flags.ai} disabled={!editable}
+            <Switch label="ИИ-ассистент" checked={s.feature_flags.ai} disabled={!editable}
+              description="Понимает свободные ответы кандидатов и отвечает на вопросы о зарплате, графике, адресе — только по карточке вакансии. Если ответа в карточке нет, передаёт вопрос рекрутеру."
               onChange={(e) => setS({ ...s, feature_flags: { ...s.feature_flags, ai: e.currentTarget.checked } })} />
+            {aiStatus.data && (
+              <Alert color={aiStatus.data.configured ? 'teal' : 'orange'} p="xs">
+                {aiStatus.data.configured
+                  ? <Text size="sm">Claude API подключён, модель {aiStatus.data.model}. Имена кандидатов во внешний сервис не передаются, телефоны, e-mail и ИИН в сообщениях маскируются; текст сообщения и данные вакансии уходят в Anthropic.</Text>
+                  : <Text size="sm">Ключ Claude API не задан — ИИ не работает, даже если переключатель включён. Добавьте <Code>ANTHROPIC_API_KEY</Code> в <Code>.env</Code> на сервере и перезапустите приложение.</Text>}
+              </Alert>
+            )}
             {editable && <Group justify="flex-end"><Button loading={save.isPending} onClick={() => save.mutate()}>Сохранить</Button></Group>}
           </Stack>
         </Paper>

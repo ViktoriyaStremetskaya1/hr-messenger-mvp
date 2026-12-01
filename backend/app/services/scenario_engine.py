@@ -64,6 +64,8 @@ BOOKING_NO_SLOTS = {"ru": "Сейчас свободного времени дл
 BOOKING_OTHER = {"ru": "Нет удобного времени", "kk": "Ыңғайлы уақыт жоқ"}
 BOOKING_OTHER_REPLY = {"ru": "Хорошо! Рекрутер свяжется с вами и подберёт другое время.",
                        "kk": "Жақсы! Рекрутер хабарласып, басқа уақыт ұсынады."}
+AI_HOLD = {"ru": "Хороший вопрос! Уточню у рекрутера и вернусь с ответом.",
+           "kk": "Жақсы сұрақ! Рекрутерден нақтылап, жауап беремін."}
 SLOT_TAKEN = {"ru": "Это время только что заняли 😔 Выберите, пожалуйста, другое.", "kk": "Бұл уақытты жаңа ғана біреу алды 😔 Басқасын таңдаңыз."}
 LANG_BUTTONS = [Button("lang:ru", "Русский"), Button("lang:kk", "Қазақша")]
 LANG_TEXT = "Выберите язык общения / Сөйлесу тілін таңдаңыз:"
@@ -497,6 +499,54 @@ async def run(db: AsyncSession, conv: Conversation) -> list[int]:
     return ids
 
 
+# ---------------- ИИ (фичефлаг ai) ----------------
+
+async def ai_enabled(db: AsyncSession) -> bool:
+    from app.services import ai
+
+    flags = await settings_store.get_value(db, "feature_flags")
+    return bool(flags.get("ai")) and ai.provider() is not None
+
+
+async def _vacancy_for(db: AsyncSession, conv: Conversation, candidate: Candidate) -> Vacancy | None:
+    vid = (conv.context or {}).get("vacancy_id")
+    if not vid:  # последняя вакансия кандидата (запросом: поля заявки могут быть сброшены после flush)
+        vid = (await db.execute(select(Application.vacancy_id).where(Application.candidate_id == candidate.id)
+                                .order_by(Application.id.desc()).limit(1))).scalar_one_or_none()
+    return await db.get(Vacancy, vid) if vid else None
+
+
+async def _ai_reply(db: AsyncSession, conv: Conversation, r: Any, lang: str) -> list[int]:
+    """Ответ ИИ на вопрос: факт из карточки или «уточню у рекрутера» (+ отметка «ждёт ответа»)."""
+    from app.services.ai import AIResult
+
+    assert isinstance(r, AIResult)
+    if r.answer_found and r.faq_answer:
+        msg = await messaging.queue_message(db, conv, OutText(r.faq_answer), meta={"ai": True})
+        return [msg.id]
+    conv.needs_reply = True
+    msg = await messaging.queue_message(db, conv, OutText(tr(AI_HOLD, lang)), meta={"ai": True, "ai_handoff": r.rejected_reason or "нет данных"})
+    return [msg.id]
+
+
+async def ai_answer_free_question(db: AsyncSession, conv: Conversation, candidate: Candidate, text: str) -> list[int]:
+    """Вне сценария: ответить на вопрос о вакансии. Не вопрос — ничего не делаем (диалог ждёт рекрутера)."""
+    if not await ai_enabled(db):
+        return []
+    from app.services import ai
+
+    vac = await _vacancy_for(db, conv, candidate)
+    r = await ai.analyze(message=text, vacancy=vac)
+    if r is None or r.intent != "question":
+        return []
+    ids = await _ai_reply(db, conv, r, candidate.language or r.language)
+    if r.answer_found:
+        conv.needs_reply = False  # ответили фактом из карточки
+    await log_action(db, user_id=None, action="ai.answer", entity="candidate", entity_id=candidate.id,
+                     diff={"found": r.answer_found, "reason": r.rejected_reason})
+    return ids
+
+
 def _match_option(node_id: str, options: list[dict[str, Any]], m: InboundMessage) -> dict[str, Any] | None:
     rid = m.reply_id or ""
     if rid.startswith(f"{node_id}:"):
@@ -549,6 +599,21 @@ async def handle_inbound(db: AsyncSession, conv: Conversation, m: InboundMessage
     try:
         if t in ("template", "buttons"):
             opt = _match_option(nid, node.get("options") or [], m)  # type: ignore[arg-type]
+            if opt is None and m.type == "text" and (m.text or "").strip() and await ai_enabled(db):
+                from app.services import ai
+
+                options = node.get("options") or []
+                r = await ai.analyze(message=m.text or "", vacancy=await _vacancy_for(db, conv, candidate),  # type: ignore[arg-type]
+                                     question=question or None, options=[{"id": o["id"], "label": tr(o.get("label"), lang)} for o in options])
+                if r and r.intent == "answer_option":
+                    opt = next(o for o in options if o["id"] == r.option_id)
+                elif r and r.intent == "question":
+                    # ответить на вопрос и снова показать варианты (не считая это непонятым ответом)
+                    ids = await _ai_reply(db, conv, r, lang)
+                    ids.append(await _send(db, conv, _options_out(nid, question or tr(REPROMPT, lang), options, lang, "Выбрать")))
+                    await log_action(db, user_id=None, action="ai.answer", entity="candidate", entity_id=conv.candidate_id,
+                                     diff={"found": r.answer_found, "reason": r.rejected_reason, "step": nid})
+                    return ids
             if opt is None:
                 return await _reprompt(db, conv, nid, node, lang)  # type: ignore[arg-type]
             await _store_answer(db, conv, node.get("var"), opt["id"], tr(opt.get("label"), lang), question or node.get("template", ""))
@@ -564,6 +629,13 @@ async def handle_inbound(db: AsyncSession, conv: Conversation, m: InboundMessage
             answer = (m.text or "").strip()[:500]
             if node.get("expect") == "number":
                 digits = re.findall(r"\d+(?:[.,]\d+)?", answer)
+                if not digits and answer and await ai_enabled(db):
+                    from app.services import ai
+
+                    r = await ai.analyze(message=answer, vacancy=await _vacancy_for(db, conv, candidate),  # type: ignore[arg-type]
+                                         question=question, expect_number=True)
+                    if r and r.intent == "answer_number" and r.number is not None:
+                        digits = [f"{r.number:g}"]
                 if not digits:
                     return await _reprompt(db, conv, nid, node, lang, REPROMPT_NUMBER)  # type: ignore[arg-type]
                 answer = digits[0].replace(",", ".")

@@ -65,6 +65,10 @@ WA_ACCESS_TOKEN=$WA_ACCESS_TOKEN
 WA_APP_SECRET=$WA_APP_SECRET
 WA_VERIFY_TOKEN=$(rand 16)
 WA_DISPLAY_PHONE=
+
+# --- ИИ-ассистент: впишите ключ Claude API и включите переключатель в «Настройках» ---
+ANTHROPIC_API_KEY=
+AI_MODEL=claude-opus-5-5
 ENV
 chmod 600 .env
 echo ".env создан. Сохраните PHONE_ENC_KEYS и PHONE_HASH_KEY в надёжном месте: без них телефоны не расшифровать."

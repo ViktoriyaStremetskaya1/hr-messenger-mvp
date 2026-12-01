@@ -21,14 +21,16 @@ function Bubble({ m, author }: { m: Message; author: string }) {
       <Paper p="xs" radius="md" withBorder
         bg={out ? (m.status === 'failed' ? 'var(--mantine-color-red-light)' : 'var(--mantine-color-teal-light)') : 'var(--mantine-color-default)'}>
         {m.type === 'template' && <Badge size="xs" variant="light" mb={4}>шаблон</Badge>}
+        {m.payload.ai === true && <Badge size="xs" variant="light" color="grape" mb={4} ml={4}>ИИ</Badge>}
         <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{m.body}</Text>
         {all.length > 0 && (
           <Group gap={4} mt={6}>{all.map((b) => <Badge key={b} variant="outline" size="sm" tt="none">{b}</Badge>)}</Group>
         )}
         {m.error && <Text size="xs" c="red" mt={4}>{m.error}</Text>}
+        {typeof m.payload.ai_handoff === 'string' && <Text size="xs" c="orange" mt={4}>ИИ передал вопрос рекрутеру: {m.payload.ai_handoff}</Text>}
       </Paper>
       <Text size="xs" c="dimmed" ta={out ? 'right' : 'left'} mt={2}>
-        {out ? `${author} · ` : ''}{dt(m.created_at)} {out ? TICKS[m.status] : ''}
+        {out ? `${m.payload.ai === true ? 'ИИ' : author} · ` : ''}{dt(m.created_at)} {out ? TICKS[m.status] : ''}
       </Text>
     </Box>
   );

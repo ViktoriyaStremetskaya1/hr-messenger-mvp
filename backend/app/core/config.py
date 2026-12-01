@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     wa_verify_token: str = ""  # для подтверждения webhook в кабинете Meta
     wa_display_phone: str = ""  # номер отправителя — только для отображения
 
+    # ---- ИИ-ассистент (включается флагом ai в «Настройках») ----
+    anthropic_api_key: str = ""  # ключ Claude API; пусто — ИИ недоступен
+    ai_model: str = "claude-opus-5-5"
+    ai_effort: str = "low"  # короткие ответы в чате: low достаточно и дешевле
+    ai_timeout_seconds: float = 20.0
+
     # Выполнять фоновые задачи прямо в запросе (тесты/отладка), без воркера
     tasks_inline: bool = False
 
